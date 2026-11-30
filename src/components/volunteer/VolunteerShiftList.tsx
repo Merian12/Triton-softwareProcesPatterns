@@ -68,17 +68,30 @@ export default function VolunteerShiftList({
                 {shift.title || t('Volunteer shift')}
               </h2>
 
-              <p className="mt-1 text-sm text-neutral-600">
-                {formatDate(shift.starts_at)}
-                {' · '}
-                {formatTime(shift.starts_at)}
-                {' – '}
-                {formatTime(shift.ends_at)}
-                {' · '}
-                {shift.location ||
-                  event.location ||
-                  t('TBA')}
-              </p>
+          <p className="mt-1 text-sm text-neutral-600">
+  {formatDate(shift.starts_at)}
+  {' · '}
+  {formatTime(shift.starts_at)}
+  {' – '}
+  {formatTime(shift.ends_at)}
+  {' · '}
+
+  {shift.location || event.location ? (
+    <a
+      href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(
+        shift.location || event.location || ''
+      )}`}
+      target="_blank"
+      rel="noopener noreferrer"
+      className="text-blue-600 underline hover:text-blue-800"
+      onClick={e => e.stopPropagation()}
+    >
+      {shift.location || event.location}
+    </a>
+  ) : (
+    t('TBA')
+  )}
+</p>
 
               <p className="mt-2 text-sm">
                 {isRegistered

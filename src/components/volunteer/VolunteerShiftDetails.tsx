@@ -1,6 +1,14 @@
 'use client';
 
+import { useEffect, useState } from 'react';
 import { useLanguage } from '@/components/LanguageProvider';
+
+import type { EventAttachment } from '@/services/eventService';
+
+import {
+  getEventAttachments,
+  getAttachmentUrl,
+} from '@/services/attachmentService';
 
 import type {
   Event,
@@ -59,6 +67,98 @@ export default function VolunteerShiftDetails({
   const closed = registrationClosed(shift);
   const available = availablePlaces(shift);
 
+  // Attachments
+  const [attachments, setAttachments] =
+    useState<EventAttachment[]>([]);
+
+  const [attachmentsLoading, setAttachmentsLoading] =
+    useState(true);
+
+  const [attachmentError, setAttachmentError] =
+    useState('');
+
+  const [downloadingId, setDownloadingId] =
+    useState<string | null>(null);
+
+  const [downloadError, setDownloadError] =
+    useState('');
+
+  // Load attachments belonging to the selected event.
+  useEffect(() => {
+    let active = true;
+
+    async function loadAttachments() {
+      setAttachmentsLoading(true);
+      setAttachmentError('');
+      setDownloadError('');
+      setAttachments([]);
+
+      try {
+        const data = await getEventAttachments(event.id);
+
+        if (active) {
+          setAttachments(data);
+        }
+      } catch (error) {
+        console.error(
+          'Could not load event attachments:',
+          error
+        );
+
+        if (active) {
+          setAttachmentError(
+            'Could not load attachments.'
+          );
+        }
+      } finally {
+        if (active) {
+          setAttachmentsLoading(false);
+        }
+      }
+    }
+
+    void loadAttachments();
+
+    return () => {
+      active = false;
+    };
+  }, [event.id]);
+
+  // Download an attachment using a signed Supabase URL.
+  async function downloadAttachment(
+    attachment: EventAttachment
+  ) {
+    if (downloadingId) return;
+
+    setDownloadingId(attachment.id);
+    setDownloadError('');
+
+    try {
+      const url = await getAttachmentUrl(attachment);
+
+      const link = document.createElement('a');
+
+      link.href = url;
+      link.download = attachment.file_name;
+      link.rel = 'noopener noreferrer';
+
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+    } catch (error) {
+      console.error(
+        'Could not download attachment:',
+        error
+      );
+
+      setDownloadError(
+        'Could not download the file.'
+      );
+    } finally {
+      setDownloadingId(null);
+    }
+  }
+
   const maxNewBeforeRegister = maxAdditionalGuests(
     available,
     0,
@@ -88,13 +188,28 @@ export default function VolunteerShiftDetails({
     });
   }
 
+  function formatFileSize(bytes: number) {
+    if (bytes < 1024) {
+      return `${bytes} B`;
+    }
+
+    if (bytes < 1024 * 1024) {
+      return `${(bytes / 1024).toFixed(1)} KB`;
+    }
+
+    return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+  }
+
   function addGuestField(maxAllowed: number) {
     if (guestNames.length >= maxAllowed) return;
 
     onGuestNamesChange([...guestNames, '']);
   }
 
-  function updateGuestName(index: number, value: string) {
+  function updateGuestName(
+    index: number,
+    value: string
+  ) {
     onGuestNamesChange(
       guestNames.map((name, i) =>
         i === index ? value : name
@@ -165,14 +280,24 @@ export default function VolunteerShiftDetails({
 
     Date: formatDate(shift.starts_at),
 
-    Time: `${formatTime(shift.starts_at)} – ${formatTime(
-      shift.ends_at
-    )}`,
+    Time: `${formatTime(
+      shift.starts_at
+    )} – ${formatTime(shift.ends_at)}`,
 
-    Location:
-      shift.location ||
-      event.location ||
-      t('TBA'),
+    Location: shift.location || event.location ? (
+      <a
+        href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(
+          shift.location || event.location || ''
+        )}`}
+        target="_blank"
+        rel="noopener noreferrer"
+        className="text-blue-600 underline hover:text-blue-800"
+      >
+        {shift.location || event.location}
+      </a>
+    ) : (
+      t('TBA')
+    ),
 
     Task:
       shift.description ||
@@ -193,10 +318,13 @@ export default function VolunteerShiftDetails({
 
   return (
     <section className="mt-8 max-w-2xl">
+
+      {/* Shift title */}
       <h2 className="mt-7 text-xl font-semibold">
         {shift.title || t('Volunteer shift')}
       </h2>
 
+      {/* Shift information */}
       <dl className="mt-5 grid grid-cols-[90px_1fr] gap-4 text-sm sm:grid-cols-[120px_1fr]">
         {Object.entries(details).map(([key, value]) => (
           <div key={key} className="contents">
@@ -211,12 +339,137 @@ export default function VolunteerShiftDetails({
         ))}
       </dl>
 
+      {/* Event attachments */}
+      <section className="mt-6">
+        <h3 className="mb-3 text-sm font-semibold">
+          {t('Attachments')}
+          {!attachmentsLoading &&
+            !attachmentError &&
+            ` (${attachments.length})`}
+        </h3>
+
+        {/* Loading state */}
+        {attachmentsLoading && (
+          <p
+            role="status"
+            className="text-sm text-neutral-500"
+          >
+            {t('Loading attachments...')}
+          </p>
+        )}
+
+        {/* Loading error */}
+        {attachmentError && (
+          <p
+            role="alert"
+            className="text-sm text-red-700"
+          >
+            {t(attachmentError)}
+          </p>
+        )}
+
+        {/* No attachments */}
+        {!attachmentsLoading &&
+          !attachmentError &&
+          attachments.length === 0 && (
+            <p className="text-sm text-neutral-500">
+              {t('No attachments available.')}
+            </p>
+          )}
+
+        {/* Attachment list */}
+        {!attachmentsLoading &&
+          attachments.length > 0 && (
+            <ul className="overflow-hidden divide-y divide-neutral-200 rounded-xl border border-neutral-200">
+
+              {attachments.map(attachment => (
+                <li key={attachment.id}>
+                  <button
+                    type="button"
+                    disabled={downloadingId !== null}
+                    onClick={() =>
+                      void downloadAttachment(attachment)
+                    }
+                    aria-label={`Download ${attachment.file_name}`}
+                    className="flex w-full items-center gap-3 p-4 text-left transition-colors hover:bg-neutral-50 disabled:cursor-wait disabled:opacity-60"
+                  >
+                    {/* File icon */}
+                    <svg
+                      xmlns="http://www.w3.org/2000/svg"
+                      className="h-6 w-6 shrink-0 text-neutral-500"
+                      fill="none"
+                      viewBox="0 0 24 24"
+                      stroke="currentColor"
+                      strokeWidth={1.5}
+                      aria-hidden="true"
+                    >
+                      <path
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                        d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z M14 2v6h6"
+                      />
+                    </svg>
+
+                    {/* File name and size */}
+                    <div className="min-w-0 flex-1">
+                      <p className="break-all text-sm font-medium text-blue-600 hover:underline">
+                        {attachment.file_name}
+                      </p>
+
+                      <p className="mt-1 text-xs text-neutral-500">
+                        {formatFileSize(
+                          attachment.file_size ?? 0
+                        )}
+                      </p>
+                    </div>
+
+                    {/* Download status */}
+                    {downloadingId === attachment.id ? (
+                      <span className="shrink-0 text-xs text-neutral-500">
+                        {t('Downloading...')}
+                      </span>
+                    ) : (
+                      <svg
+                        xmlns="http://www.w3.org/2000/svg"
+                        className="h-5 w-5 shrink-0 text-neutral-600"
+                        fill="none"
+                        viewBox="0 0 24 24"
+                        stroke="currentColor"
+                        strokeWidth={1.5}
+                        aria-hidden="true"
+                      >
+                        <path
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                          d="M12 3v12m-5-5 5 5 5-5M4 17v4h16v-4"
+                        />
+                      </svg>
+                    )}
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+
+        {/* Download error */}
+        {downloadError && (
+          <p
+            role="alert"
+            className="mt-2 text-sm text-red-700"
+          >
+            {t(downloadError)}
+          </p>
+        )}
+      </section>
+
+      {/* Already registered */}
       {booking ? (
         <div className="mt-6">
           <p>
             {t('You are registered for this shift.')}
           </p>
 
+          {/* Existing guests */}
           {booking.guests.length > 0 && (
             <div className="mt-4 rounded-xl border border-neutral-200 p-4">
               <h3 className="text-sm font-semibold">
@@ -233,6 +486,7 @@ export default function VolunteerShiftDetails({
             </div>
           )}
 
+          {/* Add more guests */}
           {!closed && maxNewAfterRegister > 0 && (
             <div className="mt-6 rounded-xl border border-neutral-200 p-4">
               <h3 className="text-sm font-semibold">
@@ -291,6 +545,7 @@ export default function VolunteerShiftDetails({
             </div>
           )}
 
+          {/* Contact coordinator */}
           <button
             type="button"
             className={`${button} mt-6`}
@@ -305,11 +560,17 @@ export default function VolunteerShiftDetails({
             )}
           </p>
         </div>
+
       ) : closed ? (
+
+        /* Registration closed */
         <p className="mt-6 text-sm text-red-800">
           {t('The registration deadline has passed.')}
         </p>
+
       ) : (
+
+        /* New registration */
         <>
           {maxNewBeforeRegister > 0 && (
             <div className="mt-6 rounded-xl border border-neutral-200 p-4">
@@ -356,6 +617,7 @@ export default function VolunteerShiftDetails({
             </div>
           )}
 
+          {/* Accept task description */}
           <label className="mt-6 flex items-start gap-3 text-sm">
             <input
               type="checkbox"
@@ -372,6 +634,7 @@ export default function VolunteerShiftDetails({
             )}
           </label>
 
+          {/* Confirm registration */}
           <button
             type="button"
             className={`${primary} mt-5`}

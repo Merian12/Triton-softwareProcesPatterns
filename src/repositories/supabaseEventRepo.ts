@@ -205,6 +205,7 @@ export class SupabaseEventRepository
         .map((shift): Shift => ({
           id: shift.id,
           task: shift.title,
+          description: shift.description ?? '',
           location: shift.location ?? '',
           date: localDate(shift.starts_at),
           start: localTime(shift.starts_at),
@@ -344,6 +345,7 @@ export class SupabaseEventRepository
     const preparedShifts = event.shifts.map(shift => ({
       id: shift.id,
       title: shift.task,
+      description: shift.description ?? '',
       location: shift.location,
       starts_at: toTimestamp(shift.date, shift.start),
       ends_at: toTimestamp(shift.date, shift.end),
@@ -420,7 +422,6 @@ export class SupabaseEventRepository
             id,
             event_id: event.id,
             supervisor_id: this.userId,
-            description: '',
             ...shiftData,
           })
           .select('id')

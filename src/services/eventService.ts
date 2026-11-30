@@ -3,10 +3,21 @@ export interface Registration {
   name: string;
   email: string;
 }
+export interface EventAttachment {
+  id: string;
+  event_id: string;
+  file_name: string;
+  file_path: string;
+  file_type: string | null;
+  file_size: number | null;
+  uploaded_by: string;
+  created_at: string;
+}
 
 export interface Shift {
   id: string;
   task: string;
+  description?: string;
   location: string;
   date: string;
   start: string;
