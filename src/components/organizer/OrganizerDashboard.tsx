@@ -1,5 +1,5 @@
 'use client';
-
+import { uploadEventAttachment } from '@/services/attachmentService';
 import { useLanguage } from '@/components/LanguageProvider';
 import { useEffect, useMemo, useState } from 'react';
 import { SupabaseEventRepository } from '@/repositories/supabaseEventRepo';
@@ -191,35 +191,67 @@ export default function OrganizerDashboard({
     });
   }
 
-  async function save(event: ClubEvent): Promise<void> {
-    setSaving(true);
-    setError('');
+ async function save(
+  event: ClubEvent,
+  files: File[] = []
+): Promise<void> {
+  setSaving(true);
+  setError('');
 
-    try {
-      await service.save(event);
+  try {
+    // Save the event and its shifts first.
+    await service.save(event);
 
-      setEditor(null);
-      setDirty(false);
-      setView('Find events');
+    // Upload the selected attachments.
+    const failedFiles: string[] = [];
 
+    for (const file of files) {
+      try {
+        await uploadEventAttachment(event.id, file);
+      } catch {
+        failedFiles.push(file.name);
+      }
+    }
+
+    // Close the editor.
+    setEditor(null);
+    setDirty(false);
+    setView('Find events');
+
+    if (failedFiles.length > 0) {
+      setNotice('Event saved.');
+
+      setError(
+        `The event was saved, but these files could not be uploaded: ${
+          failedFiles.join(', ')
+        }. Edit the event to try again.`
+      );
+    } else {
       setNotice(
         event.status === 'draft'
           ? 'Draft saved.'
           : 'Event saved.'
       );
-
-      try {
-        const updatedEvents = await service.list();
-        setEvents(updatedEvents);
-      } catch {
-        setError(
-          'Event saved, but the event list could not be refreshed.'
-        );
-      }
-    } finally {
-      setSaving(false);
     }
+
+    // Refresh the event list.
+    try {
+      const updatedEvents = await service.list();
+      setEvents(updatedEvents);
+    } catch {
+      setError(previous =>
+        [
+          previous,
+          'Event saved, but the event list could not be refreshed.',
+        ]
+          .filter(Boolean)
+          .join(' ')
+      );
+    }
+  } finally {
+    setSaving(false);
   }
+}
 
   // Expand or collapse the selected event card.
   function showShifts(event: ClubEvent) {

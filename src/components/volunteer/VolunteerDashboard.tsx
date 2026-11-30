@@ -412,9 +412,21 @@ export default function VolunteerDashboard({
             </h3>
 
             <p className="mt-1 text-sm text-neutral-600">
-              {e.location ||
-                firstShift.location ||
-                t('Location TBA')}
+              {e.location || firstShift.location ? (
+  <a
+    href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(
+      e.location || firstShift.location || ''
+    )}`}
+    target="_blank"
+    rel="noopener noreferrer"
+    className="text-blue-600 underline hover:text-blue-800"
+    onClick={event => event.stopPropagation()}
+  >
+    {e.location || firstShift.location}
+  </a>
+) : (
+  t('Location TBA')
+)}
 
               {' · '}
 

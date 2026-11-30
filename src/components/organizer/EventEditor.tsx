@@ -1,5 +1,5 @@
 'use client';
-
+import { getClubs } from '@/repositories/supabaseEventRepo';
 import { useLanguage } from '@/components/LanguageProvider';
 import { useEffect, useRef, useState } from 'react';
 
@@ -12,7 +12,13 @@ import {
   validateEvent,
 } from '@/services/eventService';
 
-import { getClubs } from '@/repositories/supabaseEventRepo';
+import type { EventAttachment } from '@/services/eventService';
+
+import {
+  getEventAttachments,
+  deleteEventAttachment,
+  getAttachmentUrl,
+} from '@/services/attachmentService';
 
 import {
   button,
@@ -28,7 +34,7 @@ import {
 type Props = {
   initial: ClubEvent;
   existing: boolean;
-  onSave: (event: ClubEvent) => Promise<void>;
+ onSave: (event: ClubEvent, files?: File[]) => Promise<void>;
   onCancel: () => void;
   onDirty: (dirty: boolean) => void;
 };
@@ -56,15 +62,53 @@ export default function EventEditor({
   const [failure, setFailure] = useState('');
   const [acknowledged, setAcknowledged] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [attachments, setAttachments] = useState<EventAttachment[]>([]);
+  const [attachmentsLoading, setAttachmentsLoading] = useState(false);
+  const [uploading, setUploading] = useState(false);
+  const [attachmentError, setAttachmentError] = useState('');
+  const [attachmentSuccess, setAttachmentSuccess] = useState('');
+  const [pendingFiles, setPendingFiles] = useState<File[]>([]);
 
   const [clubs, setClubs] = useState<Club[]>([]);
   const [clubsLoading, setClubsLoading] = useState(true);
   const [clubsError, setClubsError] = useState('');
 
   const heading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => {
+  if (!existing) return;
 
-  const dirty =
-    JSON.stringify(event) !== JSON.stringify(initial);
+  let active = true;
+
+  setAttachmentsLoading(true);
+  setAttachmentError('');
+
+  getEventAttachments(initial.id)
+    .then(data => {
+      if (active) {
+        setAttachments(data);
+      }
+    })
+    .catch(error => {
+      if (active) {
+        setAttachmentError(
+          error?.message || 'Could not load attachments.'
+        );
+      }
+    })
+    .finally(() => {
+      if (active) {
+        setAttachmentsLoading(false);
+      }
+    });
+
+  return () => {
+    active = false;
+  };
+}, [existing, initial.id]);
+
+const dirty =
+  JSON.stringify(event) !== JSON.stringify(initial) ||
+  pendingFiles.length > 0;
 
   const affected = affectedShifts(
     existing ? initial : undefined,
@@ -130,16 +174,99 @@ export default function EventEditor({
     return () =>
       window.removeEventListener('beforeunload', warn);
   }, [dirty]);
+function handleFileUpload(files: FileList | null) {
+  if (!files || uploading || saving) return;
 
-  function update(next: ClubEvent) {
-    setEvent(next);
+  setAttachmentError('');
+  setAttachmentSuccess('');
 
-    onDirty(
-      JSON.stringify(next) !== JSON.stringify(initial)
+  const selectedFiles = Array.from(files);
+
+  const validFiles = selectedFiles.filter(
+    file => file.size <= 10 * 1024 * 1024
+  );
+
+  if (validFiles.length !== selectedFiles.length) {
+    setAttachmentError('Maximum 10 MB per file.');
+  }
+
+  if (validFiles.length > 0) {
+    setPendingFiles(previous => [
+      ...previous,
+      ...validFiles,
+    ]);
+
+    onDirty(true);
+  }
+}
+
+function handleRemovePendingFile(index: number) {
+  const remaining = pendingFiles.filter(
+    (_, i) => i !== index
+  );
+
+  setPendingFiles(remaining);
+
+  onDirty(
+    JSON.stringify(event) !== JSON.stringify(initial) ||
+    remaining.length > 0
+  );
+}
+
+async function handleDeleteAttachment(
+  attachment: EventAttachment
+) {
+  if (uploading) return;
+
+  if (!window.confirm(`Delete ${attachment.file_name}?`)) {
+    return;
+  }
+
+  setUploading(true);
+  setAttachmentError('');
+  setAttachmentSuccess('');
+
+  try {
+    await deleteEventAttachment(attachment);
+
+    setAttachments(previous =>
+      previous.filter(item => item.id !== attachment.id)
     );
 
-    setAcknowledged(false);
+    setAttachmentSuccess('File deleted successfully.');
+  } catch (error) {
+    setAttachmentError(
+      (error as Error)?.message || 'Could not delete file.'
+    );
+  } finally {
+    setUploading(false);
   }
+}
+
+async function handleDownloadAttachment(
+  attachment: EventAttachment
+) {
+  setAttachmentError('');
+
+  try {
+    const url = await getAttachmentUrl(attachment);
+    window.location.assign(url);
+  } catch (error) {
+    setAttachmentError(
+      (error as Error)?.message || 'Could not download file.'
+    );
+  }
+}
+  function update(next: ClubEvent) {
+  setEvent(next);
+
+  onDirty(
+    JSON.stringify(next) !== JSON.stringify(initial) ||
+    pendingFiles.length > 0
+  );
+
+  setAcknowledged(false);
+}
 
   function updateShift(id: string, patch: Partial<Shift>) {
     update({
@@ -233,7 +360,7 @@ export default function EventEditor({
     setFailure('');
 
     try {
-      await onSave(next);
+     await onSave(next, pendingFiles);
     } catch (error) {
       setFailure(
         error instanceof Error
@@ -471,12 +598,225 @@ export default function EventEditor({
 
                 {field(
                   'description',
-                  'Description and instructions',
+                  'Description',
                   event.description,
                   description =>
                     update({ ...event, description }),
                   'textarea'
                 )}
+               <div className="sm:col-span-2">
+  <label className="mb-2 block text-sm font-medium">
+    {t('Attachments')}
+  </label>
+
+  <label
+    className={`flex flex-col items-center justify-center
+      rounded-lg border-2 border-dashed border-neutral-300
+      bg-white p-6 text-center transition
+      ${
+        uploading || saving || attachmentsLoading
+          ? 'cursor-not-allowed opacity-50'
+          : 'cursor-pointer hover:border-brand hover:bg-neutral-50'
+      }`}
+  >
+    <svg
+      xmlns="http://www.w3.org/2000/svg"
+      className="mb-2 h-7 w-7 text-neutral-500"
+      fill="none"
+      viewBox="0 0 24 24"
+      stroke="currentColor"
+      strokeWidth={1.5}
+    >
+      <path
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        d="M12 16V4m-5 5 5-5 5 5M4 16v4h16v-4"
+      />
+    </svg>
+
+    <span className="text-sm font-medium">
+      {t('+ Add files')}
+    </span>
+
+    <span className="mt-1 text-xs text-neutral-500">
+      {t('Maximum 10 MB per file')}
+    </span>
+
+    <input
+      type="file"
+      multiple
+      disabled={uploading || saving || attachmentsLoading}
+      className="hidden"
+      onChange={e => {
+        handleFileUpload(e.target.files);
+        e.target.value = '';
+      }}
+    />
+  </label>
+
+  {attachmentsLoading && (
+    <p className="mt-3 text-sm text-neutral-500">
+      {t('Loading attachments...')}
+    </p>
+  )}
+
+  {/* Files already saved in Supabase */}
+  {attachments.length > 0 && (
+    <ul className="mt-4 divide-y divide-neutral-200
+      rounded-lg border border-neutral-200">
+
+      {attachments.map(attachment => (
+        <li
+          key={attachment.id}
+          className="flex items-center gap-3 p-3"
+        >
+          <svg
+            xmlns="http://www.w3.org/2000/svg"
+            className="h-6 w-6 shrink-0 text-neutral-500"
+            fill="none"
+            viewBox="0 0 24 24"
+            stroke="currentColor"
+            strokeWidth={1.5}
+          >
+            <path
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0
+              2 2h12a2 2 0 0 0 2-2V8z M14 2v6h6"
+            />
+          </svg>
+
+          <div className="min-w-0 flex-1">
+            <button
+              type="button"
+              onClick={() =>
+                void handleDownloadAttachment(attachment)
+              }
+              className="max-w-full truncate text-left
+                text-sm text-blue-600 hover:underline"
+            >
+              {attachment.file_name}
+            </button>
+
+            <p className="text-xs text-neutral-500">
+              {((attachment.file_size ?? 0) / 1024).toFixed(1)} KB
+            </p>
+          </div>
+
+          <button
+            type="button"
+            disabled={uploading || saving}
+            aria-label={`Delete ${attachment.file_name}`}
+            onClick={() =>
+              void handleDeleteAttachment(attachment)
+            }
+            className="shrink-0 rounded-md p-2
+              text-[#D7142A] hover:bg-red-50
+              disabled:opacity-50"
+          >
+            <svg
+              xmlns="http://www.w3.org/2000/svg"
+              className="h-5 w-5"
+              fill="none"
+              viewBox="0 0 24 24"
+              stroke="currentColor"
+              strokeWidth={1.5}
+            >
+              <path
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                d="M3 6h18M8 6V3h8v3M5 6l1 15h12l1-15
+                M10 10v7M14 10v7"
+              />
+            </svg>
+          </button>
+        </li>
+      ))}
+    </ul>
+  )}
+
+  {/* Newly selected files */}
+  {pendingFiles.length > 0 && (
+    <ul className="mt-4 divide-y divide-neutral-200
+      rounded-lg border border-neutral-200">
+
+      {pendingFiles.map((file, index) => (
+        <li
+          key={`${file.name}-${file.lastModified}-${index}`}
+          className="flex items-center gap-3 p-3"
+        >
+          <svg
+            xmlns="http://www.w3.org/2000/svg"
+            className="h-6 w-6 shrink-0 text-neutral-500"
+            fill="none"
+            viewBox="0 0 24 24"
+            stroke="currentColor"
+            strokeWidth={1.5}
+          >
+            <path
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0
+              2 2h12a2 2 0 0 0 2-2V8z M14 2v6h6"
+            />
+          </svg>
+
+          <div className="min-w-0 flex-1">
+            <p className="truncate text-sm font-medium">
+              {file.name}
+            </p>
+
+            <p className="text-xs text-neutral-500">
+              {(file.size / 1024).toFixed(1)} KB
+              {' · '}
+              {t('Ready to upload')}
+            </p>
+          </div>
+
+          <button
+            type="button"
+            disabled={saving}
+            aria-label={`Remove ${file.name}`}
+            onClick={() =>
+              handleRemovePendingFile(index)
+            }
+            className="shrink-0 rounded-md p-2
+              text-[#D7142A] hover:bg-red-50
+              disabled:opacity-50"
+          >
+            <svg
+              xmlns="http://www.w3.org/2000/svg"
+              className="h-5 w-5"
+              fill="none"
+              viewBox="0 0 24 24"
+              stroke="currentColor"
+              strokeWidth={1.5}
+            >
+              <path
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                d="M3 6h18M8 6V3h8v3M5 6l1 15h12l1-15
+                M10 10v7M14 10v7"
+              />
+            </svg>
+          </button>
+        </li>
+      ))}
+    </ul>
+  )}
+
+  {attachmentError && (
+    <p role="alert" className="mt-3 text-sm text-red-700">
+      {attachmentError}
+    </p>
+  )}
+
+  {attachmentSuccess && (
+    <p role="status" className="mt-3 text-sm text-green-700">
+      {attachmentSuccess}
+    </p>
+  )}
+</div>
 
                 {field(
                   'startDate',
@@ -538,12 +878,20 @@ export default function EventEditor({
                   </legend>
 
                   <div className="grid gap-5 sm:grid-cols-2">
-                    {field(
-                      `shift.${s.id}.task`,
-                      'Task description',
-                      s.task,
-                      task => updateShift(s.id, { task })
-                    )}
+                   {field(
+  `shift.${s.id}.task`,
+  'Task name',
+  s.task,
+  task => updateShift(s.id, { task })
+)}
+
+{field(
+  `shift.${s.id}.description`,
+  'Instructions',
+  s.description ?? '',
+  description => updateShift(s.id, { description }),
+  'textarea'
+)}
 
                     {field(
                       `shift.${s.id}.location`,
@@ -625,6 +973,7 @@ export default function EventEditor({
                       {
                         id: crypto.randomUUID(),
                         task: '',
+                        description: '',
                         location: event.location,
                         date: event.startDate,
                         start: '',
@@ -678,9 +1027,21 @@ export default function EventEditor({
                 {event.shifts.map(s => (
                   <li key={s.id} className="py-4">
                     <strong>{s.task}</strong>
+                    {s.description && (
+  <p className="mt-2 text-sm whitespace-pre-wrap">
+    {s.description}
+  </p>
+)}
 
                     <p className="mt-1 text-sm">
-                      {s.location} · {dateLabel(s.date)} ·{' '}
+                    <a
+  href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(event.location)}`}
+  target="_blank"
+  rel="noopener noreferrer"
+  className="text-blue-600 underline hover:text-blue-800"
+>
+  {event.location}
+</a>· {dateLabel(s.date)} ·{' '}
                       {s.start}–{s.end}
                     </p>
 
