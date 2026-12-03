@@ -103,4 +103,8 @@ export class DemoEventRepository implements IEventRepository {
       this.events[index] = structuredClone(event);
     }
   }
+
+  async delete(eventId: string): Promise<void> {
+    this.events = this.events.filter(e => e.id !== eventId);
+  }
 }

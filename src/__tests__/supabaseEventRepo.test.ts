@@ -259,4 +259,22 @@ describe('supabaseEventRepo', () => {
       expect(statusUpdateChain.update).toHaveBeenCalledWith({ status: 'published' });
     });
   });
+
+  describe('SupabaseEventRepository.delete', () => {
+    it('deletes an event by id and wraps Supabase errors', async () => {
+      const repo = new SupabaseEventRepository('org-1');
+      const deleteChain = createChain({ data: { id: 'evt-1' } });
+      const errorChain = createChain({ error: { message: 'Permission denied' } });
+
+      mocks.from.mockReturnValueOnce(deleteChain).mockReturnValueOnce(errorChain);
+
+      await expect(repo.delete('evt-1')).resolves.toBeUndefined();
+      expect(deleteChain.delete).toHaveBeenCalledTimes(1);
+      expect(deleteChain.eq).toHaveBeenCalledWith('id', 'evt-1');
+
+      await expect(repo.delete('evt-1')).rejects.toThrow(
+        'Could not delete event: Permission denied'
+      );
+    });
+  });
 });

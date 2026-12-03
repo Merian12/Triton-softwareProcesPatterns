@@ -39,6 +39,7 @@ describe('EventEditor', () => {
         initial={createDraft()}
         existing={false}
         onSave={vi.fn()}
+        onDelete={vi.fn()}
         onCancel={vi.fn()}
         onDirty={vi.fn()}
       />
@@ -70,6 +71,7 @@ describe('EventEditor', () => {
         initial={initial}
         existing={false}
         onSave={onSave}
+        onDelete={vi.fn()}
         onCancel={vi.fn()}
         onDirty={onDirty}
       />
@@ -138,6 +140,7 @@ describe('EventEditor', () => {
         initial={initial}
         existing={false}
         onSave={onSave}
+        onDelete={vi.fn()}
         onCancel={vi.fn()}
         onDirty={vi.fn()}
       />
@@ -149,5 +152,52 @@ describe('EventEditor', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Publish event' }));
 
     expect(await screen.findByRole('alert')).toHaveTextContent('Could not reach database.');
+  });
+
+  it('requires confirmation before deleting an existing event and surfaces delete errors', async () => {
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
+    const onDelete = vi.fn().mockRejectedValueOnce(new Error('Delete failed')).mockResolvedValueOnce(undefined);
+    const initial = createDraft({
+      id: 'evt-delete',
+      name: 'Old Event',
+      status: 'published',
+    });
+
+    const { rerender } = render(
+      <EventEditor
+        initial={initial}
+        existing={false}
+        onSave={vi.fn()}
+        onDelete={onDelete}
+        onCancel={vi.fn()}
+        onDirty={vi.fn()}
+      />
+    );
+    expect(screen.queryByRole('button', { name: 'Delete event' })).not.toBeInTheDocument();
+
+    rerender(
+      <EventEditor
+        initial={initial}
+        existing={true}
+        onSave={vi.fn()}
+        onDelete={onDelete}
+        onCancel={vi.fn()}
+        onDirty={vi.fn()}
+      />
+    );
+
+    const deleteButton = screen.getByRole('button', { name: 'Delete event' });
+    fireEvent.click(deleteButton);
+    expect(confirm).toHaveBeenCalledTimes(1);
+    expect(onDelete).not.toHaveBeenCalled();
+
+    confirm.mockReturnValue(true);
+    fireEvent.click(deleteButton);
+    expect(await screen.findByRole('alert')).toHaveTextContent('Delete failed');
+    expect(onDelete).toHaveBeenCalledWith('evt-delete');
+
+    fireEvent.click(deleteButton);
+    await waitFor(() => expect(onDelete).toHaveBeenCalledTimes(2));
+    confirm.mockRestore();
   });
 });

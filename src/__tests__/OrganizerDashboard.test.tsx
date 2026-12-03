@@ -72,6 +72,21 @@ describe('Organizer dashboard', () => {
     expect(await screen.findByRole('heading', { name: 'Nyt klubstævne' })).toBeInTheDocument();
     vi.restoreAllMocks();
   });
+
+  it('deletes an existing event after confirmation and removes it from the list', async () => {
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true);
+    vi.spyOn(window, 'scrollTo').mockImplementation(() => {});
+    render(<OrganizerDashboard profile={profile} onLogout={vi.fn()} />);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Find events' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit Triton club meet' }));
+
+    fireEvent.click(screen.getByRole('button', { name: 'Delete event' }));
+    expect(confirm).toHaveBeenCalled();
+    expect(await screen.findByText('Event deleted successfully.')).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Triton club meet' })).not.toBeInTheDocument();
+    vi.restoreAllMocks();
+  });
 });
 
 describe('Organizer navigation and calendar', () => {

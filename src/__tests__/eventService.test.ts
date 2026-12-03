@@ -168,4 +168,17 @@ describe('Event administration rules', () => {
       'Complete this field.'
     );
   });
+
+  it('rejects blank event IDs and deletes existing events via the repository', async () => {
+    const service = new EventService(new DemoEventRepository());
+
+    await expect(service.delete('   ')).rejects.toThrow('Invalid event ID.');
+
+    const before = await service.list();
+    await service.delete('triton');
+    const after = await service.list();
+
+    expect(after).toHaveLength(before.length - 1);
+    expect(after.some(e => e.id === 'triton')).toBe(false);
+  });
 });

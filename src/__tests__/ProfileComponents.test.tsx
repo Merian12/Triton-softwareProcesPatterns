@@ -135,6 +135,7 @@ describe('MyEvents', () => {
             name: 'Untitled event',
             date: '2026-06-01',
             shift: 'Volunteer shift',
+            location: '',
           },
         ]}
         past={[
@@ -150,6 +151,7 @@ describe('MyEvents', () => {
             name: 'Untitled event',
             date: '2026-02-01',
             shift: 'Volunteer shift',
+            location: '',
           },
         ]}
         loading={false}
@@ -315,7 +317,9 @@ describe('ProfileShell', () => {
 
 describe('ProfileDetails', () => {
   const sampleUser = {
+    id: 'vol-1',
     name: 'Maja Jensen',
+    role: 'volunteer' as const,
     email: 'maja@example.org',
     phone: '+45 12 34 56 78',
     club: 'Triton Swim Ballerup',
