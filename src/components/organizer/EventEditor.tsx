@@ -34,7 +34,8 @@ import {
 type Props = {
   initial: ClubEvent;
   existing: boolean;
- onSave: (event: ClubEvent, files?: File[]) => Promise<void>;
+  onSave: (event: ClubEvent, files?: File[]) => Promise<void>;
+  onDelete: (eventId: string) => Promise<void>;
   onCancel: () => void;
   onDirty: (dirty: boolean) => void;
 };
@@ -43,6 +44,7 @@ export default function EventEditor({
   initial,
   existing,
   onSave,
+  onDelete,
   onCancel,
   onDirty,
 }: Props) {
@@ -307,6 +309,32 @@ async function handleDownloadAttachment(
       setFailure('Fix the highlighted fields to continue.');
     }
   }
+  async function handleDeleteEvent(): Promise<void> {
+  if (!existing || saving || uploading) return;
+
+  const confirmed = window.confirm(
+    `Are you sure you want to permanently delete "${initial.name}"?\n\n` +
+    'All associated shifts, volunteer registrations and event posts will be deleted.\n\n' +
+    'Unsaved changes will also be lost. This action cannot be undone.'
+  );
+
+  if (!confirmed) return;
+
+  setSaving(true);
+  setFailure('');
+
+  try {
+    await onDelete(initial.id);
+  } catch (error) {
+    setFailure(
+      error instanceof Error
+        ? error.message
+        : 'Could not delete the event.'
+    );
+  } finally {
+    setSaving(false);
+  }
+}
 
   async function save(status: ClubEvent['status']) {
     if (saving) return;
@@ -1098,7 +1126,37 @@ async function handleDownloadAttachment(
           </aside>
         )}
 
-        <div className="mt-6 flex flex-wrap gap-3">
+                <div className="mt-6 flex flex-wrap items-center gap-3">
+          {existing && (
+            <button
+              type="button"
+              disabled={saving || uploading}
+              onClick={() => void handleDeleteEvent()}
+              className="inline-flex min-h-10 items-center justify-center gap-2 rounded-md border border-[#D7142A] px-4 py-2 text-sm font-medium text-[#D7142A] transition-colors hover:bg-[#D7142A] hover:text-white disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              <svg
+                xmlns="http://www.w3.org/2000/svg"
+                width="16"
+                height="16"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+              >
+                <path d="M3 6h18" />
+                <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6" />
+                <path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" />
+                <line x1="10" x2="10" y1="11" y2="17" />
+                <line x1="14" x2="14" y1="11" y2="17" />
+              </svg>
+
+              {t('Delete event')}
+            </button>
+          )}
+
           {step > 0 && (
             <button
               type="button"
@@ -1126,7 +1184,7 @@ async function handleDownloadAttachment(
             disabled={saving || clubsLoading}
           >
             {saving
-              ? t('Saving...')
+              ? t('Please wait...')
               : step < 2
                 ? t('Continue')
                 : initial.status === 'published'

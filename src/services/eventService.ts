@@ -3,6 +3,7 @@ export interface Registration {
   name: string;
   email: string;
 }
+
 export interface EventAttachment {
   id: string;
   event_id: string;
@@ -44,9 +45,11 @@ export interface Club {
   id: string;
   name: string;
 }
+
 export interface IEventRepository {
   list(): Promise<ClubEvent[]>;
   save(event: ClubEvent): Promise<void>;
+  delete(eventId: string): Promise<void>;
 }
 
 export type FieldErrors = Record<string, string>;
@@ -64,9 +67,10 @@ export function validateEvent(
   publish: boolean
 ): FieldErrors {
   const errors: FieldErrors = {};
+
   if (!event.clubId) {
-  errors.clubId = 'Select a club.';
-}
+    errors.clubId = 'Select a club.';
+  }
 
   if (!event.name.trim()) {
     errors.name = 'Enter the event name.';
@@ -239,6 +243,15 @@ export class EventService {
 
   async list(): Promise<ClubEvent[]> {
     return this.repository.list();
+  }
+
+  // Delete an entire event, including its associated records.
+  async delete(eventId: string): Promise<void> {
+    if (!eventId.trim()) {
+      throw new Error('Invalid event ID.');
+    }
+
+    await this.repository.delete(eventId);
   }
 
   async save(event: ClubEvent): Promise<void> {
