@@ -25,7 +25,7 @@ const content = {
     ] },
     contact: { title: 'Kontakt', intro: 'Find den rette person til dit spørgsmål.', sections: [
       ['Spørgsmål om et event eller en vagt?', 'Kontakt arrangøren eller koordinatoren for det pågældende event. Se kontaktpersonen under eventets oplysninger. De kan hjælpe med opgaver, mødetider og ændringer i din tilmelding.'],
-      ['Skriv via Beskeder', 'Er du logget ind og kender modtagerens registrerede e-mailadresse? Åbn Beskeder, vælg Ny besked, og skriv din besked. Modtageren kan læse og svare på hjemmesiden.'],
+      ['Skriv via Beskeder', 'Er du logget ind og kender modtagerens registrerede e-mailadresse? Åbn Beskeder, vælg Ny samtale, og skriv din besked. Modtageren kan læse og svare på hjemmesiden.'],
       ['Brug for hjælp til hjemmesiden?', 'Se vores FAQ og vejledning. Hvis du stadig har brug for hjælp, kan du kontakte din eventkoordinator. Volunteerportal er et studieprojekt, og der er endnu ikke en særskilt supportmail.'],
     ] },
     help: { title: 'Hjælp og vejledning', intro: 'Kom godt i gang med Volunteerportal.', sections: [
@@ -55,7 +55,7 @@ const content = {
     ] },
     contact: { title: 'Contact', intro: 'Find the right person for your question.', sections: [
       ['Questions about an event or shift?', 'Contact the organiser or coordinator for that event. Look for the contact person in the event details. They can help with tasks, arrival times and changes to your registration.'],
-      ['Get in touch through Messages', 'Signed in and know the recipient’s registered email address? Open Messages, select New message and write your message. The recipient can read it and reply on the website.'],
+      ['Get in touch through Messages', 'Signed in and know the recipient’s registered email address? Open Messages, select New conversation and write your message. The recipient can read it and reply on the website.'],
       ['Need help using the website?', 'Read our FAQ and guidance. If you still need help, contact your event coordinator. Volunteerportal is a student project and does not yet have a dedicated support email address.'],
     ] },
     help: { title: 'Help and guidance', intro: 'Get started with Volunteerportal.', sections: [
