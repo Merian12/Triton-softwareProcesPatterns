@@ -9,7 +9,7 @@ vi.mock('next/navigation', () => ({
   useSearchParams: () => currentSearchParams,
 }));
 
-vi.mock('@/components/VolunteerCalendar', () => ({
+vi.mock('@/components/volunteer/VolunteerCalendar', () => ({
   default: () => <div data-testid="volunteer-calendar" />,
 }));
 

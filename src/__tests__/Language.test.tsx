@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { LanguageProvider, LanguageSwitcher } from '@/components/LanguageProvider';
 import InformationPage from '@/components/InformationPage';
@@ -9,6 +9,19 @@ import { translate } from '@/lib/translations';
 
 vi.mock('next/navigation', () => ({ useRouter: () => ({ push: vi.fn(), replace: vi.fn() }) }));
 vi.mock('@/lib/supabaseClient', () => ({ supabase: {} }));
+vi.mock('@/repositories/supabaseEventRepo', async () => {
+  const { DemoEventRepository } = await import('@/repositories/demoEventRepo');
+  return {
+    getClubs: vi.fn().mockResolvedValue([{ id: 'test-club-id', name: 'Triton Swim Ballerup' }]),
+    SupabaseEventRepository: class extends DemoEventRepository {},
+  };
+});
+vi.mock('@/services/attachmentService', () => ({
+  getEventAttachments: vi.fn().mockResolvedValue([]),
+  uploadEventAttachment: vi.fn().mockResolvedValue(undefined),
+  deleteEventAttachment: vi.fn().mockResolvedValue(undefined),
+  getAttachmentUrl: vi.fn().mockResolvedValue('https://example.com/file.pdf'),
+}));
 
 describe('Site language and information', () => {
   it('switches login text and validation without losing form input and opens in English', async () => {
@@ -30,13 +43,16 @@ describe('Site language and information', () => {
     expect(screen.getByRole('button', { name: 'Log In' })).toBeInTheDocument();
   });
 
-  it('translates organizer navigation and event forms while retaining a draft and calendar locale', () => {
+  it('translates organizer navigation and event forms while retaining a draft and calendar locale', async () => {
     vi.spyOn(window, 'scrollTo').mockImplementation(() => {});
     render(<LanguageProvider><OrganizerDashboard profile={{ id: 'o1', email: 'organizer@example.com', role: 'organizer' }} onLogout={vi.fn()} /></LanguageProvider>);
     fireEvent.click(screen.getByRole('button', { name: 'Dansk' }));
     expect(screen.getByRole('button', { name: 'Mine vagter' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Forrige måned' })).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: '+ Opret event' }));
+    const createButton = screen.getByRole('button', { name: '+ Opret event' });
+    await waitFor(() => expect(createButton).toBeEnabled());
+    fireEvent.click(createButton);
+    await waitFor(() => expect(screen.getByLabelText('Navn')).toBeInTheDocument());
     fireEvent.change(screen.getByLabelText('Navn'), { target: { value: 'Mit event' } });
     fireEvent.click(screen.getByRole('button', { name: 'English' }));
     expect(screen.getByLabelText('Name')).toHaveValue('Mit event');

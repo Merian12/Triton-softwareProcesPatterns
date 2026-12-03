@@ -97,7 +97,7 @@ describe('Event administration rules', () => {
     const draft = (await service.list())[2];
 
     draft.contact = '';
-    draft.startDate = '';
+    draft.deadline = '';
 
     await service.save(draft);
 

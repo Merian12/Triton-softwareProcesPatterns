@@ -1,7 +1,19 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import EventEditor from '@/components/organizer/EventEditor';
 import type { ClubEvent } from '@/services/eventService';
+
+vi.mock('@/repositories/supabaseEventRepo', () => ({
+  getClubs: vi.fn().mockResolvedValue([
+    { id: 'test-club-id', name: 'Triton Swim Ballerup' },
+  ]),
+}));
+
+vi.mock('@/services/attachmentService', () => ({
+  getEventAttachments: vi.fn().mockResolvedValue([]),
+  deleteEventAttachment: vi.fn().mockResolvedValue(undefined),
+  getAttachmentUrl: vi.fn().mockResolvedValue('https://example.com/file.pdf'),
+}));
 
 function createDraft(overrides: Partial<ClubEvent> = {}): ClubEvent {
   return {
@@ -21,7 +33,7 @@ function createDraft(overrides: Partial<ClubEvent> = {}): ClubEvent {
 }
 
 describe('EventEditor', () => {
-  it('blocks advancing from step 1 when required event fields are missing', () => {
+  it('blocks advancing from step 1 when required event fields are missing', async () => {
     render(
       <EventEditor
         initial={createDraft()}
@@ -32,14 +44,16 @@ describe('EventEditor', () => {
       />
     );
 
-    fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+    const continueButton = screen.getByRole('button', { name: 'Continue' });
+    await waitFor(() => expect(continueButton).toBeEnabled());
+    fireEvent.click(continueButton);
 
     expect(screen.getByRole('alert')).toHaveTextContent('Fix the highlighted fields to continue.');
     expect(screen.getByText('Enter the event name.')).toBeInTheDocument();
   });
 
-  it('adds and removes shifts on step 2 and publishes once valid', () => {
-    const onSave = vi.fn();
+  it('adds and removes shifts on step 2 and publishes once valid', async () => {
+    const onSave = vi.fn().mockResolvedValue(undefined);
     const onDirty = vi.fn();
     const initial = createDraft({
       name: 'Spring Swim Meet',
@@ -61,6 +75,7 @@ describe('EventEditor', () => {
       />
     );
 
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Continue' })).toBeEnabled());
     fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
     expect(screen.getByRole('heading', { name: 'Plan shifts' })).toBeInTheDocument();
 
@@ -73,7 +88,7 @@ describe('EventEditor', () => {
     fireEvent.click(screen.getByRole('button', { name: '+ Add shift' }));
     fireEvent.click(screen.getByRole('button', { name: 'Remove shift 2' }));
 
-    fireEvent.change(screen.getByLabelText('Task description'), { target: { value: 'Timekeeping' } });
+    fireEvent.change(screen.getByLabelText('Task name'), { target: { value: 'Timekeeping' } });
     fireEvent.change(screen.getByLabelText('Start time'), { target: { value: '09:00' } });
     fireEvent.change(screen.getByLabelText('End time'), { target: { value: '12:00' } });
     fireEvent.change(screen.getByLabelText('Volunteers needed'), { target: { value: '4' } });
@@ -82,19 +97,20 @@ describe('EventEditor', () => {
     expect(screen.getByRole('heading', { name: 'Review before saving' })).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: 'Publish event' }));
-    expect(onSave).toHaveBeenCalledWith(
-      expect.objectContaining({
-        name: 'Spring Swim Meet',
-        status: 'published',
-        shifts: [expect.objectContaining({ task: 'Timekeeping', capacity: 4 })],
-      })
-    );
+    await waitFor(() => {
+      expect(onSave).toHaveBeenCalledWith(
+        expect.objectContaining({
+          name: 'Spring Swim Meet',
+          status: 'published',
+          shifts: [expect.objectContaining({ task: 'Timekeeping', capacity: 4 })],
+        }),
+        []
+      );
+    });
   });
 
-  it('surfaces an error alert when onSave throws', () => {
-    const onSave = vi.fn(() => {
-      throw new Error('Could not reach database.');
-    });
+  it('surfaces an error alert when onSave throws', async () => {
+    const onSave = vi.fn().mockRejectedValue(new Error('Could not reach database.'));
     const initial = createDraft({
       name: 'Autumn Cup',
       location: 'Ballerup Pool',
@@ -127,10 +143,11 @@ describe('EventEditor', () => {
       />
     );
 
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Continue' })).toBeEnabled());
     fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
     fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
     fireEvent.click(screen.getByRole('button', { name: 'Publish event' }));
 
-    expect(screen.getByRole('alert')).toHaveTextContent('Could not reach database.');
+    expect(await screen.findByRole('alert')).toHaveTextContent('Could not reach database.');
   });
 });

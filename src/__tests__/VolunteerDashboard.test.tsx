@@ -22,6 +22,7 @@ const mockEvents = [
     description: 'Annual city marathon',
     location: 'Østerbro',
     starts_at: '2099-05-16T08:00:00.000Z',
+    status: 'published',
   },
 ];
 
@@ -169,7 +170,7 @@ describe('Volunteer dashboard', () => {
     const viewShiftsButtons = await screen.findAllByRole('button', { name: 'View shifts' });
     fireEvent.click(viewShiftsButtons[0]);
 
-    expect(screen.getByRole('button', { name: 'Fully booked' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Unavailable' })).toBeDisabled();
 
     fireEvent.click(screen.getAllByRole('button', { name: 'Choose shift' })[0]);
     expect(screen.getByRole('button', { name: 'Confirm registration' })).toBeDisabled();
@@ -177,11 +178,12 @@ describe('Volunteer dashboard', () => {
     fireEvent.click(screen.getByRole('checkbox'));
     fireEvent.click(screen.getByRole('button', { name: 'Confirm registration' }));
 
-    expect(await screen.findByRole('status')).toHaveTextContent('Registration confirmed');
+    expect(await screen.findByText(/Registration confirmed/)).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: 'Find events' }));
     fireEvent.click((await screen.findAllByRole('button', { name: 'View shifts' }))[0]);
-    expect(screen.getByRole('button', { name: 'Registered' })).toBeDisabled();
+    expect(screen.getByText('Registered')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'View shift' })).toBeEnabled();
   });
 
   it.each([
@@ -301,13 +303,13 @@ describe('Volunteer dashboard', () => {
     expect(screen.getByText('Total spots: 2')).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('checkbox'));
-    fireEvent.click(screen.getByRole('button', { name: 'Confirm registration' }));
-    expect(await screen.findByRole('alert')).toHaveTextContent('Enter a name for each guest.');
+    expect(screen.getByRole('button', { name: 'Confirm registration' })).toBeDisabled();
 
     fireEvent.change(screen.getByLabelText('Guest 1 name'), { target: { value: 'Emil Hansen' } });
+    expect(screen.getByRole('button', { name: 'Confirm registration' })).toBeEnabled();
     fireEvent.click(screen.getByRole('button', { name: 'Confirm registration' }));
 
-    expect(await screen.findByRole('status')).toHaveTextContent('Registration confirmed');
+    expect(await screen.findByText(/Registration confirmed/)).toBeInTheDocument();
     expect(await screen.findByText(/Emil Hansen/)).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: 'View details' }));
@@ -317,7 +319,7 @@ describe('Volunteer dashboard', () => {
     fireEvent.change(screen.getByLabelText('Guest 2 name'), { target: { value: 'Sofia Holm' } });
     fireEvent.click(screen.getByRole('button', { name: 'Add guests' }));
 
-    expect(await screen.findByRole('status')).toHaveTextContent('Guests added to your registration.');
+    expect(await screen.findByText('Guests added to your registration.')).toBeInTheDocument();
     expect(await screen.findByText('Sofia Holm')).toBeInTheDocument();
   });
 });

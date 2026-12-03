@@ -1,19 +1,39 @@
-import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import OrganizerDashboard from '@/components/organizer/OrganizerDashboard';
+
 vi.mock('@/lib/supabaseClient', () => ({ supabase: {} }));
+
+vi.mock('@/repositories/supabaseEventRepo', async () => {
+  const { DemoEventRepository } = await import('@/repositories/demoEventRepo');
+  return {
+    getClubs: vi.fn().mockResolvedValue([
+      { id: 'test-club-id', name: 'Triton Swim Ballerup' },
+    ]),
+    SupabaseEventRepository: class extends DemoEventRepository {},
+  };
+});
+
+vi.mock('@/services/attachmentService', () => ({
+  getEventAttachments: vi.fn().mockResolvedValue([]),
+  uploadEventAttachment: vi.fn().mockResolvedValue(undefined),
+  deleteEventAttachment: vi.fn().mockResolvedValue(undefined),
+  getAttachmentUrl: vi.fn().mockResolvedValue('https://example.com/file.pdf'),
+}));
+
 const profile = { id: 'admin', email: 'admin@example.com', role: 'organizer' as const };
 describe('Organizer dashboard', () => {
-  it('shows registrations, filters full shifts and retains form values between steps', () => {
+  it('shows registrations, filters full shifts and retains form values between steps', async () => {
     vi.spyOn(window, 'scrollTo').mockImplementation(() => {});
     render(<OrganizerDashboard profile={profile} onLogout={vi.fn()} />);
     fireEvent.click(screen.getByRole('button', { name: 'Find events' }));
-    fireEvent.click(screen.getByRole('button', { name: 'View shifts for CPH Marathon' }));
-    const shifts = screen.getByRole('region', { name: 'CPH Marathon' });
+    fireEvent.click(await screen.findByRole('button', { name: 'View shifts for CPH Marathon' }));
+    const shifts = screen.getByRole('region', { name: 'Shifts for CPH Marathon' });
     expect(within(shifts).getByText('Baggage and welcome')).toBeInTheDocument();
-    fireEvent.click(within(shifts).getByLabelText('Only shifts with available places'));
+    fireEvent.click(screen.getByLabelText('Only shifts with available places'));
     expect(within(shifts).queryByText('Baggage and welcome')).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Edit CPH Marathon' }));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Continue' })).toBeEnabled());
     fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'CPH nyt navn' } });
     fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
     expect(screen.getByLabelText('Volunteers needed', { selector: 'input[id="shift.water.capacity"]' })).toHaveValue(6);
@@ -28,28 +48,31 @@ describe('Organizer dashboard', () => {
     expect(screen.getByRole('alert')).toHaveTextContent('Confirm');
     fireEvent.click(screen.getByRole('checkbox', { name: /I have reviewed/ }));
     fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
-    expect(screen.getByRole('status')).toHaveTextContent('Event updated.');
-    fireEvent.click(screen.getByRole('button', { name: 'View shifts for CPH nyt navn' }));
+    expect(await screen.findByText('Event saved.')).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'CPH nyt navn' })).toBeInTheDocument();
     expect(screen.getByText('Ny vandpost')).toBeInTheDocument();
     expect(screen.getByText('View volunteers (3)')).toBeInTheDocument();
   });
-  it('asks before discarding and saves drafts', () => {
+  it('asks before discarding and saves drafts', async () => {
     const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
     vi.spyOn(window, 'scrollTo').mockImplementation(() => {});
     render(<OrganizerDashboard profile={profile} onLogout={vi.fn()} />);
-    fireEvent.click(screen.getByRole('button', { name: /Create event/ }));
+    const createButton = screen.getByRole('button', { name: /Create event/ });
+    await waitFor(() => expect(createButton).toBeEnabled());
+    fireEvent.click(createButton);
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Save draft' })).toBeEnabled());
     fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Nyt klubstævne' } });
+    fireEvent.change(screen.getByLabelText('Start date'), { target: { value: '2027-10-01' } });
+    fireEvent.change(screen.getByLabelText('End date'), { target: { value: '2027-10-01' } });
     fireEvent.click(screen.getByRole('button', { name: 'Close form' }));
     expect(confirm).toHaveBeenCalled();
     expect(screen.getByLabelText('Name')).toHaveValue('Nyt klubstævne');
     fireEvent.click(screen.getByRole('button', { name: 'Save draft' }));
-    expect(screen.getByRole('status')).toHaveTextContent('Draft updated.');
-    expect(screen.getByRole('heading', { name: 'Nyt klubstævne' })).toBeInTheDocument();
+    expect(await screen.findByText('Draft saved.')).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Nyt klubstævne' })).toBeInTheDocument();
     vi.restoreAllMocks();
   });
 });
-
-
 
 describe('Organizer navigation and calendar', () => {
   it('reuses the calendar, links every tab and shows one person per volunteer place', async () => {
@@ -59,7 +82,7 @@ describe('Organizer navigation and calendar', () => {
       render(<OrganizerDashboard profile={profile} onLogout={vi.fn()} />);
       const navigation = screen.getByRole('navigation', { name: 'Main navigation' });
       expect(within(navigation).getAllByRole('button').map(button => button.textContent)).toEqual(['Overview', 'Find events', 'My shifts', 'Messages']);
-      const occupancy = screen.getByRole('img', { name: 'CPH Marathon volunteer places: 5 of 8 filled' });
+      const occupancy = await screen.findByRole('img', { name: 'CPH Marathon volunteer places: 5 of 8 filled' });
       expect(occupancy.querySelectorAll('svg')).toHaveLength(8);
       expect(Array.from(occupancy.querySelectorAll('svg')).filter(icon => icon.classList.contains('fill-[#86efac]'))).toHaveLength(5);
       expect(screen.queryByRole('progressbar')).not.toBeInTheDocument();
