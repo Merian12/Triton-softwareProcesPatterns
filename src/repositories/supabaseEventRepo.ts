@@ -83,6 +83,20 @@ export class SupabaseEventRepository
   implements IEventRepository {
 
   constructor(private userId: string) {}
+  async delete(eventId: string): Promise<void> {
+  const { error } = await supabase
+    .from('events')
+    .delete()
+    .eq('id', eventId)
+    .select('id')
+    .single();
+
+  if (error) {
+    throw new Error(
+      `Could not delete event: ${error.message}`
+    );
+  }
+}
 
   async list(): Promise<ClubEvent[]> {
 

@@ -1,4 +1,5 @@
 'use client';
+
 import { uploadEventAttachment } from '@/services/attachmentService';
 import { useLanguage } from '@/components/LanguageProvider';
 import { useEffect, useMemo, useState } from 'react';
@@ -191,67 +192,120 @@ export default function OrganizerDashboard({
     });
   }
 
- async function save(
-  event: ClubEvent,
-  files: File[] = []
-): Promise<void> {
-  setSaving(true);
-  setError('');
+  // Save an event and upload its attachments.
+  async function save(
+    event: ClubEvent,
+    files: File[] = []
+  ): Promise<void> {
+    setSaving(true);
+    setError('');
 
-  try {
-    // Save the event and its shifts first.
-    await service.save(event);
-
-    // Upload the selected attachments.
-    const failedFiles: string[] = [];
-
-    for (const file of files) {
-      try {
-        await uploadEventAttachment(event.id, file);
-      } catch {
-        failedFiles.push(file.name);
-      }
-    }
-
-    // Close the editor.
-    setEditor(null);
-    setDirty(false);
-    setView('Find events');
-
-    if (failedFiles.length > 0) {
-      setNotice('Event saved.');
-
-      setError(
-        `The event was saved, but these files could not be uploaded: ${
-          failedFiles.join(', ')
-        }. Edit the event to try again.`
-      );
-    } else {
-      setNotice(
-        event.status === 'draft'
-          ? 'Draft saved.'
-          : 'Event saved.'
-      );
-    }
-
-    // Refresh the event list.
     try {
-      const updatedEvents = await service.list();
-      setEvents(updatedEvents);
-    } catch {
-      setError(previous =>
-        [
-          previous,
-          'Event saved, but the event list could not be refreshed.',
-        ]
-          .filter(Boolean)
-          .join(' ')
+      // Save the event and its shifts first.
+      await service.save(event);
+
+      // Upload the selected attachments.
+      const failedFiles: string[] = [];
+
+      for (const file of files) {
+        try {
+          await uploadEventAttachment(event.id, file);
+        } catch {
+          failedFiles.push(file.name);
+        }
+      }
+
+      // Close the editor.
+      setEditor(null);
+      setDirty(false);
+      setView('Find events');
+
+      if (failedFiles.length > 0) {
+        setNotice('Event saved.');
+
+        setError(
+          `The event was saved, but these files could not be uploaded: ${
+            failedFiles.join(', ')
+          }. Edit the event to try again.`
+        );
+      } else {
+        setNotice(
+          event.status === 'draft'
+            ? 'Draft saved.'
+            : 'Event saved.'
+        );
+      }
+
+      // Refresh the event list.
+      try {
+        const updatedEvents = await service.list();
+        setEvents(updatedEvents);
+      } catch {
+        setError(previous =>
+          [
+            previous,
+            'Event saved, but the event list could not be refreshed.',
+          ]
+            .filter(Boolean)
+            .join(' ')
+        );
+      }
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  // Permanently delete an existing event.
+  async function handleDelete(
+    eventId: string
+  ): Promise<void> {
+    if (saving) {
+      throw new Error(
+        'Another operation is in progress.'
       );
     }
-  } finally {
-    setSaving(false);
+
+    setSaving(true);
+    setError('');
+    setNotice('');
+
+    try {
+      // Delete the event from Supabase.
+      // Associated database records are removed
+      // through ON DELETE CASCADE.
+      await service.delete(eventId);
+
+      // Immediately remove the deleted event
+      // from the organizer dashboard.
+      setEvents(previous =>
+        previous.filter(
+          event => event.id !== eventId
+        )
+      );
+
+      // Close the event editor.
+      setEditor(null);
+      setDirty(false);
+      setSelected(null);
+      setOnlyOpen(false);
+      setView('Find events');
+
+      setNotice('Event deleted successfully.');
+
+      // Refresh the remaining events from Supabase.
+      try {
+        const updatedEvents = await service.list();
+
+        setEvents(updatedEvents);
+      } catch {
+        setError(
+          'Event deleted, but the event list could not be refreshed.'
+        );
+      }
+    } finally {
+      setSaving(false);
+    }
   }
-}
 
   // Expand or collapse the selected event card.
   function showShifts(event: ClubEvent) {
@@ -441,6 +495,7 @@ export default function OrganizerDashboard({
                 event => event.id === editor.id
               )}
               onSave={save}
+              onDelete={handleDelete}
               onCancel={() => {
                 if (canLeave()) {
                   setEditor(null);
@@ -519,7 +574,6 @@ export default function OrganizerDashboard({
                               key={event.id}
                               className={`mt-4 ${card} p-4 sm:p-5`}
                             >
-
                               {/* Original event card header */}
                               <div className="grid grid-cols-[36px_minmax(0,1fr)] items-start gap-4 sm:grid-cols-[36px_minmax(0,1fr)_auto]">
 
