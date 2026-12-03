@@ -3,11 +3,13 @@ import type { ClubEvent } from '@/services/eventService';
 
 const mocks = vi.hoisted(() => ({
   from: vi.fn(),
+  rpc: vi.fn(),
 }));
 
 vi.mock('@/lib/supabaseClient', () => ({
   supabase: {
     from: mocks.from,
+    rpc: mocks.rpc,
   },
 }));
 
@@ -79,6 +81,35 @@ describe('supabaseEventRepo', () => {
   });
 
   describe('SupabaseEventRepository.list', () => {
+    it('uses organizer names and aggregate staffing for the read-only admin list', async () => {
+      const events = createChain({ data: [{
+        id: 'evt-1',
+        created_by: 'org-1',
+        title: 'Spring Meet',
+        starts_at: '2027-05-16T08:00:00Z',
+        ends_at: '2027-05-16T18:00:00Z',
+        status: 'published',
+      }] });
+      const shifts = createChain({ data: [{
+        id: 'shift-1',
+        event_id: 'evt-1',
+        starts_at: '2027-05-16T08:00:00Z',
+        ends_at: '2027-05-16T10:00:00Z',
+        capacity: 4,
+        registered_count: 3,
+      }] });
+      mocks.from.mockReturnValueOnce(events).mockReturnValueOnce(shifts);
+      mocks.rpc.mockResolvedValue({ data: [
+        { id: 'org-1', username: 'meet_coach', email: 'coach@example.com' },
+      ] });
+
+      await expect(new SupabaseEventRepository('admin-1', 'admin').list()).resolves.toMatchObject([
+        { organizerName: 'meet_coach', shifts: [{ registeredCount: 3, registrations: [] }] },
+      ]);
+      expect(events.in).toHaveBeenCalledWith('status', ['published']);
+      expect(mocks.from.mock.calls).toEqual([['events'], ['shifts']]);
+    });
+
     it('maps events, shifts, and volunteer profiles into ClubEvent objects', async () => {
       mocks.from.mockImplementation((table: string) => {
         if (table === 'events') {

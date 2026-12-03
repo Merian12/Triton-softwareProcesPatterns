@@ -25,11 +25,13 @@ export interface Shift {
   end: string;
   capacity: number;
   registrations: Registration[];
+  registeredCount?: number;
 }
 
 export interface ClubEvent {
   id: string;
   clubId: string;
+  organizerName?: string;
   name: string;
   description: string;
   location: string;
@@ -199,11 +201,15 @@ export function affectedShifts(
   });
 }
 
+export function filledPlaces(shift: Shift): number {
+  return shift.registeredCount ?? shift.registrations.length;
+}
+
 export function staffing(event: ClubEvent) {
   return event.shifts.reduce(
     (sum, shift) => ({
       capacity: sum.capacity + shift.capacity,
-      filled: sum.filled + shift.registrations.length,
+      filled: sum.filled + filledPlaces(shift),
     }),
     { capacity: 0, filled: 0 }
   );
@@ -224,14 +230,14 @@ export function overview(
     upcoming: upcoming.length,
 
     openShifts: shifts.filter(
-      s => s.capacity > s.registrations.length
+      s => s.capacity > filledPlaces(s)
     ).length,
 
     vacancies: shifts.reduce(
       (sum, s) =>
         sum + Math.max(
           0,
-          s.capacity - s.registrations.length
+          s.capacity - filledPlaces(s)
         ),
       0
     ),

@@ -1,4 +1,5 @@
 import { supabase } from '@/lib/supabaseClient';
+import { SupabaseAdminRepository } from './supabaseAdminRepo';
 
 import type {
   Club,
@@ -82,7 +83,10 @@ export async function getClubs(): Promise<Club[]> {
 export class SupabaseEventRepository
   implements IEventRepository {
 
-  constructor(private userId: string) {}
+  constructor(
+    private userId: string,
+    private audience: 'organizer' | 'admin' = 'organizer'
+  ) {}
   async delete(eventId: string): Promise<void> {
   const { error } = await supabase
     .from('events')
@@ -105,7 +109,7 @@ export class SupabaseEventRepository
       await supabase
         .from('events')
         .select('*')
-        .in('status', ['draft', 'published'])
+        .in('status', this.audience === 'admin' ? ['published'] : ['draft', 'published'])
         .order('starts_at', { ascending: true });
 
     if (eventError) {
@@ -137,7 +141,7 @@ export class SupabaseEventRepository
     const registrationsByShift =
       new Map<string, Registration[]>();
 
-    if (shiftIds.length > 0) {
+    if (this.audience === 'organizer' && shiftIds.length > 0) {
 
       const {
         data: registrations,
@@ -201,10 +205,18 @@ export class SupabaseEventRepository
       }
     }
 
+    const organizers = this.audience === 'admin'
+      ? await new SupabaseAdminRepository().listOrganizers()
+      : [];
+    const organizerNames = new Map(
+      organizers.map(profile => [profile.id, profile.username || profile.email])
+    );
+
     // Convert Supabase data into ClubEvent objects.
     return events.map(event => ({
       id: event.id,
       clubId: event.club_id,
+      organizerName: organizerNames.get(event.created_by),
       name: event.title,
       description: event.description ?? '',
       location: event.location ?? '',
@@ -225,6 +237,7 @@ export class SupabaseEventRepository
           start: localTime(shift.starts_at),
           end: localTime(shift.ends_at),
           capacity: shift.capacity,
+          registeredCount: this.audience === 'admin' ? shift.registered_count : undefined,
           registrations:
             registrationsByShift.get(shift.id) ?? [],
         })),

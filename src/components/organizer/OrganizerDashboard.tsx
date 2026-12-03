@@ -9,6 +9,7 @@ import type { UserProfile } from '@/services/authService';
 import {
   ClubEvent,
   EventService,
+  filledPlaces,
   overview,
   staffing,
 } from '@/services/eventService';
@@ -49,11 +50,12 @@ export default function OrganizerDashboard({
       : t('Not specified');
 
   const userId = profile.id;
+  const isAdmin = profile.role === 'admin';
 
   const service = useMemo(() => {
-    const repository = new SupabaseEventRepository(userId);
+    const repository = new SupabaseEventRepository(userId, isAdmin ? 'admin' : 'organizer');
     return new EventService(repository);
-  }, [userId]);
+  }, [userId, isAdmin]);
 
   const [events, setEvents] = useState<ClubEvent[]>([]);
   const [loading, setLoading] = useState(true);
@@ -125,7 +127,7 @@ export default function OrganizerDashboard({
         !onlyOpen ||
         event.shifts.some(
           shift =>
-            shift.capacity > shift.registrations.length
+            shift.capacity > filledPlaces(shift)
         )
     )
     .sort((a, b) =>
@@ -350,7 +352,7 @@ export default function OrganizerDashboard({
     const shifts = event.shifts.filter(
       shift =>
         !onlyOpen ||
-        shift.capacity > shift.registrations.length
+        shift.capacity > filledPlaces(shift)
     );
 
     return (
@@ -377,7 +379,7 @@ export default function OrganizerDashboard({
               </div>
 
               <StaffingIcons
-                filled={shift.registrations.length}
+                filled={filledPlaces(shift)}
                 capacity={shift.capacity}
                 label={t('{value0} volunteer places', {
                   value0: shift.task,
@@ -385,7 +387,7 @@ export default function OrganizerDashboard({
               />
             </div>
 
-            <details className="mt-3">
+            {!isAdmin && <details className="mt-3">
               <summary className="min-h-10 cursor-pointer py-2 text-sm hover:underline focus-visible:outline-2 focus-visible:outline-brand">
                 {t('View volunteers (')}
                 {shift.registrations.length})
@@ -413,7 +415,7 @@ export default function OrganizerDashboard({
                   {t('No volunteers signed up yet.')}
                 </p>
               )}
-            </details>
+            </details>}
           </article>
         ))}
 
@@ -511,7 +513,7 @@ export default function OrganizerDashboard({
                   {t(view)}
                 </h1>
 
-                {(view === 'Overview' ||
+                {!isAdmin && (view === 'Overview' ||
                   view === 'Find events') && (
                     <button
                       className={primary}
@@ -625,6 +627,12 @@ export default function OrganizerDashboard({
                                       )}`}
                                   </p>
 
+                                  {isAdmin && (
+                                    <p className="mt-1 text-sm text-neutral-600">
+                                      {t('Organizer')}: {event.organizerName || t('Not specified')}
+                                    </p>
+                                  )}
+
                                   <StaffingIcons
                                     filled={staff.filled}
                                     capacity={staff.capacity}
@@ -662,7 +670,7 @@ export default function OrganizerDashboard({
                                       : t('View shifts')}
                                   </button>
 
-                                  <button
+                                  {!isAdmin && <button
                                     type="button"
                                     aria-label={t(
                                       'Edit {value0}',
@@ -672,7 +680,7 @@ export default function OrganizerDashboard({
                                     onClick={() => edit(event)}
                                   >
                                     {t('Edit')}
-                                  </button>
+                                  </button>}
 
                                 </div>
                               </div>
@@ -766,12 +774,12 @@ export default function OrganizerDashboard({
                             {event.name}
                           </h2>
 
-                          <button
+                          {!isAdmin && <button
                             className={button}
                             onClick={() => edit(event)}
                           >
                             {t('Edit event')}
-                          </button>
+                          </button>}
                         </div>
 
                         {shiftList(event)}
