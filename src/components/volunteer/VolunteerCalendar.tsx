@@ -18,12 +18,10 @@ export default function VolunteerCalendar({
   onOpenCalendar,
 }: VolunteerCalendarProps) {
   const { t, locale } = useLanguage();
-  const [today, setToday] = useState<Date | null>(null);
+  const [today, setToday] = useState<Date>(() => new Date());
   const [shiftsToday, setShiftsToday] = useState<Shift[]>([]);
 
   useEffect(() => {
-    setToday(new Date());
-
     const interval = setInterval(() => {
       setToday(new Date());
     }, 60_000);
@@ -31,11 +29,9 @@ export default function VolunteerCalendar({
     return () => clearInterval(interval);
   }, []);
 
-  const dateKey = today?.toDateString();
+  const dateKey = today.toDateString();
 
   useEffect(() => {
-    if (!today) return;
-
     let cancelled = false;
 
     async function loadShifts() {

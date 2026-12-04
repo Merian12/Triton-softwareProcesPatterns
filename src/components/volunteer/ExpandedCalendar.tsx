@@ -1,7 +1,7 @@
 'use client';
 import { useLanguage } from '@/components/LanguageProvider';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { supabase } from '@/lib/supabaseClient';
 
 type CalendarNote = {
@@ -86,6 +86,72 @@ function makeDate(year: number, month: number, day: number) {
   return new Date(year, month, day);
 }
 
+async function fetchCalendarMonth(
+  year: number,
+  month: number
+): Promise<{ notes: CalendarNote[]; shifts: RegisteredShift[] }> {
+  const { data: authData, error: authError } =
+    await supabase.auth.getUser();
+
+  if (authError || !authData.user) {
+    throw new Error('You must be signed in.');
+  }
+
+  const userId = authData.user.id;
+  const startDate = dateKey(makeDate(year, month, 1));
+  const endDate = dateKey(makeDate(year, month + 1, 1));
+
+  const notesResult = await supabase
+    .from('volunteer_calendar_notes')
+    .select('id, note_date, content')
+    .eq('user_id', userId)
+    .gte('note_date', startDate)
+    .lt('note_date', endDate)
+    .order('note_date');
+
+  if (notesResult.error) {
+    throw notesResult.error;
+  }
+
+  const notes = notesResult.data ?? [];
+
+  const registrationsResult = await supabase
+    .from('registrations')
+    .select('shift_id')
+    .eq('volunteer_id', userId)
+    .eq('status', 'registered');
+
+  if (registrationsResult.error) {
+    throw registrationsResult.error;
+  }
+
+  const shiftIds = [
+    ...new Set(
+      (registrationsResult.data ?? []).map(
+        registration => registration.shift_id
+      )
+    ),
+  ];
+
+  if (shiftIds.length === 0) {
+    return { notes, shifts: [] };
+  }
+
+  const shiftsResult = await supabase
+    .from('shifts')
+    .select(
+      'id, title, description, location, starts_at, ends_at'
+    )
+    .in('id', shiftIds)
+    .order('starts_at', { ascending: true });
+
+  if (shiftsResult.error) {
+    throw shiftsResult.error;
+  }
+
+  return { notes, shifts: shiftsResult.data ?? [] };
+}
+
 export default function ExpandedCalendar() {
   const { t, locale } = useLanguage();
   function formatTime(value: string) {
@@ -133,73 +199,14 @@ export default function ExpandedCalendar() {
     calendarCells.push(null);
   }
 
-  const loadData = useCallback(async () => {
+  async function loadData() {
     setLoading(true);
     setError('');
 
     try {
-      const { data: authData, error: authError } =
-        await supabase.auth.getUser();
-
-      if (authError || !authData.user) {
-        throw new Error('You must be signed in.');
-      }
-
-      const userId = authData.user.id;
-
-      const startDate = dateKey(makeDate(year, month, 1));
-      const endDate = dateKey(makeDate(year, month + 1, 1));
-
-      const notesResult = await supabase
-        .from('volunteer_calendar_notes')
-        .select('id, note_date, content')
-        .eq('user_id', userId)
-        .gte('note_date', startDate)
-        .lt('note_date', endDate)
-        .order('note_date');
-
-      if (notesResult.error) {
-        throw notesResult.error;
-      }
-
-      setNotes(notesResult.data ?? []);
-
-      const registrationsResult = await supabase
-        .from('registrations')
-        .select('shift_id')
-        .eq('volunteer_id', userId)
-        .eq('status', 'registered');
-
-      if (registrationsResult.error) {
-        throw registrationsResult.error;
-      }
-
-      const shiftIds = [
-        ...new Set(
-          (registrationsResult.data ?? []).map(
-            registration => registration.shift_id
-          )
-        ),
-      ];
-
-      if (shiftIds.length === 0) {
-        setShifts([]);
-        return;
-      }
-
-      const shiftsResult = await supabase
-        .from('shifts')
-        .select(
-          'id, title, description, location, starts_at, ends_at'
-        )
-        .in('id', shiftIds)
-        .order('starts_at', { ascending: true });
-
-      if (shiftsResult.error) {
-        throw shiftsResult.error;
-      }
-
-      setShifts(shiftsResult.data ?? []);
+      const data = await fetchCalendarMonth(year, month);
+      setNotes(data.notes);
+      setShifts(data.shifts);
     } catch (err) {
       console.error('CALENDAR LOAD ERROR:', err);
 
@@ -211,13 +218,43 @@ export default function ExpandedCalendar() {
     } finally {
       setLoading(false);
     }
-  }, [year, month]);
+  }
 
   useEffect(() => {
-    void loadData();
-  }, [loadData]);
+    let cancelled = false;
+
+    async function run() {
+      try {
+        const data = await fetchCalendarMonth(year, month);
+        if (cancelled) return;
+        setNotes(data.notes);
+        setShifts(data.shifts);
+        setError('');
+      } catch (err) {
+        if (cancelled) return;
+        console.error('CALENDAR LOAD ERROR:', err);
+
+        setError(
+          err instanceof Error
+            ? err.message
+            : 'Could not load calendar.'
+        );
+      } finally {
+        if (!cancelled) {
+          setLoading(false);
+        }
+      }
+    }
+
+    void run();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [year, month]);
 
   function changeMonth(direction: number) {
+    setLoading(true);
     setCurrentMonth(makeDate(year, month + direction, 1));
     setSelectedDate(null);
     setNoteText('');

@@ -1,7 +1,7 @@
 'use client';
 import { useLanguage } from '@/components/LanguageProvider';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { supabase } from '@/lib/supabaseClient';
 import { portalButton as button } from '@/components/portalStyles';
 
@@ -68,47 +68,50 @@ export default function MyShifts({
     });
   }
   const [notes, setNotes] = useState<CalendarNote[]>([]);
-  const [loadingNotes, setLoadingNotes] = useState(true);
+  const [loadingNotes, setLoadingNotes] = useState(Boolean(userId));
   const [notesError, setNotesError] = useState('');
 
-  const loadNotes = useCallback(async () => {
-    if (!userId) {
-      setNotes([]);
-      setLoadingNotes(false);
-      return;
-    }
-
-    setLoadingNotes(true);
-    setNotesError('');
-
-    const { data, error } = await supabase
-      .from('volunteer_calendar_notes')
-      .select('note_date, content')
-      .eq('user_id', userId);
-
-    if (error) {
-      console.error('Could not load calendar notes:', error);
-      setNotesError('Could not load your calendar notes.');
-    } else {
-      setNotes((data ?? []) as CalendarNote[]);
-    }
-
-    setLoadingNotes(false);
-  }, [userId]);
-
   useEffect(() => {
-    void loadNotes();
+    if (!userId) return;
+
+    let active = true;
+
+    async function fetchNotes() {
+      const { data, error } = await supabase
+        .from('volunteer_calendar_notes')
+        .select('note_date, content')
+        .eq('user_id', userId);
+
+      if (!active) return;
+
+      if (error) {
+        console.error('Could not load calendar notes:', error);
+        setNotesError('Could not load your calendar notes.');
+      } else {
+        setNotesError('');
+        setNotes((data ?? []) as CalendarNote[]);
+      }
+
+      setLoadingNotes(false);
+    }
+
+    void fetchNotes();
 
     const handleFocus = () => {
-      void loadNotes();
+      void fetchNotes();
     };
 
     window.addEventListener('focus', handleFocus);
 
     return () => {
+      active = false;
       window.removeEventListener('focus', handleFocus);
     };
-  }, [loadNotes]);
+  }, [userId]);
+
+  const visibleNotes = userId ? notes : [];
+  const visibleNotesError = userId ? notesError : '';
+  const isLoadingNotes = Boolean(userId) && loadingNotes;
 
   const sortedBookings = [...bookings].sort(
     (a, b) =>
@@ -118,9 +121,9 @@ export default function MyShifts({
 
   return (
     <section className="mt-8 max-w-3xl">
-      {notesError && (
+      {visibleNotesError && (
         <p role="alert" className="mb-4 text-sm text-red-600">
-          {t(notesError)}
+          {t(visibleNotesError)}
         </p>
       )}
 
@@ -130,7 +133,7 @@ export default function MyShifts({
             booking.shift.starts_at
           );
 
-          const note = notes.find(
+          const note = visibleNotes.find(
             item => item.note_date === noteDate
           );
 
@@ -185,7 +188,7 @@ export default function MyShifts({
                 </div>
               )}
 
-              {loadingNotes && (
+              {isLoadingNotes && (
                 <p className="mt-3 text-xs text-neutral-400">
                   {t("Loading notes...")} </p>
               )}

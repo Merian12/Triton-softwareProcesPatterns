@@ -98,8 +98,16 @@ export default function VolunteerDashboard({
   }
 
   const searchParams = useSearchParams();
+  const requestedView = searchParams?.get('view') ?? null;
+  const validRequestedView =
+    requestedView && views.includes(requestedView as View)
+      ? (requestedView as View)
+      : null;
 
-  const [view, setView] = useState<View>('Overview');
+  const [prevRequestedView, setPrevRequestedView] = useState<string | null>(
+    requestedView
+  );
+  const [view, setView] = useState<View>(validRequestedView ?? 'Overview');
   const [events, setEvents] = useState<Event[]>([]);
   const [bookings, setBookings] = useState<Booking[]>([]);
   const [event, setEvent] = useState<Event | null>(null);
@@ -118,6 +126,18 @@ export default function VolunteerDashboard({
   const [addingGuests, setAddingGuests] = useState(false);
   const [loading, setLoading] = useState(true);
   const [logoSpin, setLogoSpin] = useState(0);
+  const [now, setNow] = useState(() => Date.now());
+
+  if (requestedView !== prevRequestedView) {
+    setPrevRequestedView(requestedView);
+    if (validRequestedView) {
+      setView(validRequestedView);
+      setEvent(null);
+      setSelection(null);
+      setGuestNames([]);
+      setAccepted(false);
+    }
+  }
 
   // Load data from Supabase through volunteerService.
   const loadData = useCallback(async () => {
@@ -129,6 +149,7 @@ export default function VolunteerDashboard({
 
       setEvents(data.events);
       setBookings(data.bookings);
+      setNow(Date.now());
     } catch (err) {
       setError(
         err instanceof Error
@@ -141,23 +162,37 @@ export default function VolunteerDashboard({
   }, [profile.id]);
 
   useEffect(() => {
-    void loadData();
-  }, [loadData]);
+    let cancelled = false;
 
-  useEffect(() => {
-    const requestedView = searchParams?.get('view');
+    async function fetchInitialData() {
+      try {
+        const data = await getVolunteerData(profile.id);
+        if (cancelled) return;
 
-    if (
-      requestedView &&
-      views.includes(requestedView as View)
-    ) {
-      setView(requestedView as View);
-      setEvent(null);
-      setSelection(null);
-      setGuestNames([]);
-      setAccepted(false);
+        setEvents(data.events);
+        setBookings(data.bookings);
+        setError('');
+        setNow(Date.now());
+      } catch (err) {
+        if (cancelled) return;
+        setError(
+          err instanceof Error
+            ? err.message
+            : 'Could not load volunteer data.'
+        );
+      } finally {
+        if (!cancelled) {
+          setLoading(false);
+        }
+      }
     }
-  }, [searchParams]);
+
+    void fetchInitialData();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [profile.id]);
 
   const registered = (shift: Shift) =>
     isRegistered(shift, bookings);
@@ -189,7 +224,7 @@ export default function VolunteerDashboard({
     .filter(
       booking =>
         new Date(booking.shift.ends_at).getTime() >
-        Date.now()
+        now
     )
     .sort(
       (a, b) =>

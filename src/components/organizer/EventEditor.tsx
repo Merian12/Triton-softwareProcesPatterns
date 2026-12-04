@@ -65,7 +65,7 @@ export default function EventEditor({
   const [acknowledged, setAcknowledged] = useState(false);
   const [saving, setSaving] = useState(false);
   const [attachments, setAttachments] = useState<EventAttachment[]>([]);
-  const [attachmentsLoading, setAttachmentsLoading] = useState(false);
+  const [attachmentsLoading, setAttachmentsLoading] = useState(existing);
   const [uploading, setUploading] = useState(false);
   const [attachmentError, setAttachmentError] = useState('');
   const [attachmentSuccess, setAttachmentSuccess] = useState('');
@@ -77,36 +77,38 @@ export default function EventEditor({
 
   const heading = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
-  if (!existing) return;
+    if (!existing) return;
 
-  let active = true;
+    let active = true;
 
-  setAttachmentsLoading(true);
-  setAttachmentError('');
-
-  getEventAttachments(initial.id)
-    .then(data => {
-      if (active) {
-        setAttachments(data);
+    async function loadAttachments() {
+      try {
+        const data = await getEventAttachments(initial.id);
+        if (active) {
+          setAttachments(data);
+          setAttachmentError('');
+        }
+      } catch (error) {
+        if (active) {
+          setAttachmentError(
+            error instanceof Error
+              ? error.message
+              : 'Could not load attachments.'
+          );
+        }
+      } finally {
+        if (active) {
+          setAttachmentsLoading(false);
+        }
       }
-    })
-    .catch(error => {
-      if (active) {
-        setAttachmentError(
-          error?.message || 'Could not load attachments.'
-        );
-      }
-    })
-    .finally(() => {
-      if (active) {
-        setAttachmentsLoading(false);
-      }
-    });
+    }
 
-  return () => {
-    active = false;
-  };
-}, [existing, initial.id]);
+    void loadAttachments();
+
+    return () => {
+      active = false;
+    };
+  }, [existing, initial.id]);
 
 const dirty =
   JSON.stringify(event) !== JSON.stringify(initial) ||
