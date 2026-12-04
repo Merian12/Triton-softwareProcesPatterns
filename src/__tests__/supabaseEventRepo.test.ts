@@ -4,12 +4,17 @@ import type { ClubEvent } from '@/services/eventService';
 const mocks = vi.hoisted(() => ({
   from: vi.fn(),
   rpc: vi.fn(),
+  storageFrom: vi.fn(),
+  storageRemove: vi.fn(),
 }));
 
 vi.mock('@/lib/supabaseClient', () => ({
   supabase: {
     from: mocks.from,
     rpc: mocks.rpc,
+    storage: {
+      from: mocks.storageFrom,
+    },
   },
 }));
 
@@ -67,6 +72,8 @@ function createSampleEvent(overrides: Partial<ClubEvent> = {}): ClubEvent {
 describe('supabaseEventRepo', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mocks.storageRemove.mockResolvedValue({ data: [], error: null });
+    mocks.storageFrom.mockReturnValue({ remove: mocks.storageRemove });
   });
 
   describe('getClubs', () => {
@@ -292,20 +299,115 @@ describe('supabaseEventRepo', () => {
   });
 
   describe('SupabaseEventRepository.delete', () => {
-    it('deletes an event by id and wraps Supabase errors', async () => {
+    it('queries attachments first, deletes the event second, and removes storage files third', async () => {
       const repo = new SupabaseEventRepository('org-1');
+      const attachmentsChain = createChain({
+        data: [
+          { file_path: 'evt-1/file-a' },
+          { file_path: 'evt-1/file-b' },
+        ],
+      });
       const deleteChain = createChain({ data: { id: 'evt-1' } });
-      const errorChain = createChain({ error: { message: 'Permission denied' } });
 
-      mocks.from.mockReturnValueOnce(deleteChain).mockReturnValueOnce(errorChain);
+      mocks.from
+        .mockReturnValueOnce(attachmentsChain)
+        .mockReturnValueOnce(deleteChain);
+
+      await expect(repo.delete('evt-1')).resolves.toBeUndefined();
+
+      expect(mocks.from.mock.calls).toEqual([
+        ['event_attachments'],
+        ['events'],
+      ]);
+      expect(attachmentsChain.select).toHaveBeenCalledWith('file_path');
+      expect(attachmentsChain.eq).toHaveBeenCalledWith('event_id', 'evt-1');
+      expect(deleteChain.delete).toHaveBeenCalledTimes(1);
+      expect(deleteChain.eq).toHaveBeenCalledWith('id', 'evt-1');
+      expect(mocks.storageFrom).toHaveBeenCalledWith('event-attachments');
+      expect(mocks.storageRemove).toHaveBeenCalledWith([
+        'evt-1/file-a',
+        'evt-1/file-b',
+      ]);
+
+      expect(attachmentsChain.eq.mock.invocationCallOrder[0]).toBeLessThan(
+        deleteChain.single.mock.invocationCallOrder[0]
+      );
+      expect(deleteChain.single.mock.invocationCallOrder[0]).toBeLessThan(
+        mocks.storageRemove.mock.invocationCallOrder[0]
+      );
+    });
+
+    it('skips storage removal when the event has no attachments', async () => {
+      const repo = new SupabaseEventRepository('org-1');
+      const attachmentsChain = createChain({ data: [] });
+      const deleteChain = createChain({ data: { id: 'evt-1' } });
+
+      mocks.from
+        .mockReturnValueOnce(attachmentsChain)
+        .mockReturnValueOnce(deleteChain);
 
       await expect(repo.delete('evt-1')).resolves.toBeUndefined();
       expect(deleteChain.delete).toHaveBeenCalledTimes(1);
       expect(deleteChain.eq).toHaveBeenCalledWith('id', 'evt-1');
+      expect(mocks.storageFrom).not.toHaveBeenCalled();
+      expect(mocks.storageRemove).not.toHaveBeenCalled();
+    });
+
+    it('does not touch storage when events.delete fails with permission denied', async () => {
+      const repo = new SupabaseEventRepository('org-1');
+      const attachmentsChain = createChain({
+        data: [{ file_path: 'evt-1/file-a' }],
+      });
+      const errorChain = createChain({ error: { message: 'Permission denied' } });
+
+      mocks.from
+        .mockReturnValueOnce(attachmentsChain)
+        .mockReturnValueOnce(errorChain);
 
       await expect(repo.delete('evt-1')).rejects.toThrow(
         'Could not delete event: Permission denied'
       );
+      expect(mocks.storageFrom).not.toHaveBeenCalled();
+      expect(mocks.storageRemove).not.toHaveBeenCalled();
+    });
+
+    it('throws before deleting the event if attachment lookup fails', async () => {
+      const repo = new SupabaseEventRepository('org-1');
+      const attachmentsErrorChain = createChain({
+        error: { message: 'Attachments query failed' },
+      });
+
+      mocks.from.mockReturnValueOnce(attachmentsErrorChain);
+
+      await expect(repo.delete('evt-1')).rejects.toThrow(
+        'Could not delete event: Attachments query failed'
+      );
+      expect(mocks.from).toHaveBeenCalledTimes(1);
+      expect(mocks.storageRemove).not.toHaveBeenCalled();
+    });
+
+    it('logs storage removal errors without failing after the event row is deleted', async () => {
+      const repo = new SupabaseEventRepository('org-1');
+      const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      const attachmentsChain = createChain({
+        data: [{ file_path: 'evt-1/file-a' }],
+      });
+      const deleteChain = createChain({ data: { id: 'evt-1' } });
+
+      mocks.from
+        .mockReturnValueOnce(attachmentsChain)
+        .mockReturnValueOnce(deleteChain);
+      mocks.storageRemove.mockResolvedValueOnce({
+        data: null,
+        error: { message: 'Storage policy denied' },
+      });
+
+      await expect(repo.delete('evt-1')).resolves.toBeUndefined();
+      expect(consoleSpy).toHaveBeenCalledWith(
+        'Event evt-1 deleted, but failed to remove storage attachments:',
+        'Storage policy denied'
+      );
+      consoleSpy.mockRestore();
     });
   });
 });

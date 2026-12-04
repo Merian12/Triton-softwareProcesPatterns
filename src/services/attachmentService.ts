@@ -1,7 +1,7 @@
 import { supabase } from '@/lib/supabaseClient';
 import type { EventAttachment } from './eventService';
 
-const BUCKET = 'event-attachments';
+export const ATTACHMENT_BUCKET = 'event-attachments';
 
 export async function getEventAttachments(
   eventId: string
@@ -36,7 +36,7 @@ export async function uploadEventAttachment(
   const filePath = `${eventId}/${crypto.randomUUID()}`;
 
   const { error: uploadError } = await supabase.storage
-    .from(BUCKET)
+    .from(ATTACHMENT_BUCKET)
     .upload(filePath, file, {
       contentType: file.type || 'application/octet-stream',
       upsert: false,
@@ -59,7 +59,7 @@ export async function uploadEventAttachment(
 
   if (error) {
     await supabase.storage
-      .from(BUCKET)
+      .from(ATTACHMENT_BUCKET)
       .remove([filePath]);
 
     throw error;
@@ -72,7 +72,7 @@ export async function deleteEventAttachment(
   attachment: EventAttachment
 ): Promise<void> {
   const { error: storageError } = await supabase.storage
-    .from(BUCKET)
+    .from(ATTACHMENT_BUCKET)
     .remove([attachment.file_path]);
 
   if (storageError) throw storageError;
@@ -89,7 +89,7 @@ export async function getAttachmentUrl(
   attachment: EventAttachment
 ): Promise<string> {
   const { data, error } = await supabase.storage
-    .from(BUCKET)
+    .from(ATTACHMENT_BUCKET)
     .createSignedUrl(attachment.file_path, 300, {
       download: attachment.file_name,
     });

@@ -1,4 +1,5 @@
 import { supabase } from '@/lib/supabaseClient';
+import { ATTACHMENT_BUCKET } from '@/services/attachmentService';
 import { SupabaseAdminRepository } from './supabaseAdminRepo';
 
 import type {
@@ -88,19 +89,51 @@ export class SupabaseEventRepository
     private audience: 'organizer' | 'admin' = 'organizer'
   ) {}
   async delete(eventId: string): Promise<void> {
-  const { error } = await supabase
-    .from('events')
-    .delete()
-    .eq('id', eventId)
-    .select('id')
-    .single();
+    // 1. Read attachment paths before ON DELETE CASCADE removes metadata rows.
+    const { data: attachments, error: attachmentsError } = await supabase
+      .from('event_attachments')
+      .select('file_path')
+      .eq('event_id', eventId);
 
-  if (error) {
-    throw new Error(
-      `Could not delete event: ${error.message}`
-    );
+    if (attachmentsError) {
+      throw new Error(
+        `Could not delete event: ${attachmentsError.message}`
+      );
+    }
+
+    const filePaths = (attachments ?? [])
+      .map(attachment => attachment.file_path)
+      .filter((path): path is string => Boolean(path));
+
+    // 2. Delete the event row first so Postgres RLS enforces authorization
+    // before touching any files in Storage.
+    const { error } = await supabase
+      .from('events')
+      .delete()
+      .eq('id', eventId)
+      .select('id')
+      .single();
+
+    if (error) {
+      throw new Error(
+        `Could not delete event: ${error.message}`
+      );
+    }
+
+    // 3. Remove the binary files from Supabase Storage.
+    if (filePaths.length > 0) {
+      const { error: storageError } = await supabase.storage
+        .from(ATTACHMENT_BUCKET)
+        .remove(filePaths);
+
+      if (storageError) {
+        console.error(
+          `Event ${eventId} deleted, but failed to remove storage attachments:`,
+          storageError.message
+        );
+      }
+    }
   }
-}
 
   async list(): Promise<ClubEvent[]> {
 
